@@ -2,6 +2,10 @@
 
 A small 3D fighting game in the browser. Two fighters, Jotaro and DIO, fight in a night arena. First fighter to win 4 rounds wins the match. After round 4 an anime ending film plays.
 
+## Play online
+
+Play in the browser here: https://tejasbhatt70-cyber.github.io/pixel-mecha-duel-3d/
+
 ## Download
 
 Click the green **Code** button, then **Download ZIP**. Unzip it. Open `index.html` in Chrome or Edge.

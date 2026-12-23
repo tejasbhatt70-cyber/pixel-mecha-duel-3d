@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PIXEL MECHA DUEL 3D — ASH &amp; AETHER</title>
+<style>
+  :root {
+    --p1: #4db8ff;
+    --p1-glow: #39ffd0;
+    --p2: #ff5b47;
+    --p2-glow: #ffd23f;
+    --gold: #f5d08a;
+    --ink: #07060a;
+    --paper: #f0e8d8;
+  }
+  html, body {
+    margin: 0; height: 100%;
+    background: #060408;
+    color: var(--paper);
+    font-family: "Segoe UI", "Trebuchet MS", Georgia, serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #game { display: block; width: 100vw; height: 100vh; }
+
+  /* ---------- Atmospheric Vignette & Flash Overlays ---------- */
+  /* static colour grade: warm key light top-left, cool fill bottom-right */
+  #grade {
+    position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      radial-gradient(120% 95% at 16% 10%, rgba(255,150,80,0.085), rgba(0,0,0,0) 58%),
+      radial-gradient(115% 95% at 86% 90%, rgba(70,150,255,0.085), rgba(0,0,0,0) 58%),
+      linear-gradient(180deg, rgba(8,4,14,0.22) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 80%, rgba(6,3,10,0.30) 100%);
+  }
+  #vignette {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(5,3,8,0.68) 100%);
+    transition: opacity .35s ease;
+  }
+  /* Subtle brief WebGL-synced flash for anime impact beats */
+  #flash {
+    position: absolute; inset: 0; pointer-events: none;
+    background: #fff; opacity: 0; z-index: 25;
+  }
+  #blood-rim {
+    position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 110px rgba(210, 32, 24, 0.0);
+    transition: box-shadow .25s ease;
+  }
+  #blood-rim.on {
+    box-shadow: inset 0 0 130px rgba(210, 32, 24, 0.55);
+  }
+  #blood-rim.deathblow {
+    box-shadow: inset 0 0 180px rgba(255, 34, 24, 0.85);
+  }
+
+  /* ---------- Cinematic Widescreen Letterbox Bars ---------- */
+  .letterbox {
+    position: absolute; left: 0; right: 0; height: 0;
+    background: #030205; pointer-events: none; z-index: 20;
+    transition: height .55s cubic-bezier(.22,.8,.24,1);
+  }
+  #lb-top { top: 0; border-bottom: 1px solid rgba(245,208,138,0.14); }
+  #lb-bot { bottom: 0; border-top: 1px solid rgba(245,208,138,0.14); }
+  body.cine .letterbox { height: 11.5vh; }
+  body.cutin .letterbox { height: 15vh; transition-duration: .18s; }
+
+  /* ---------- HUD Overlay ---------- */
+  #hud {
+    position: absolute; inset: 0; pointer-events: none; z-index: 10;
+    transition: opacity .45s ease, transform .45s ease;
+  }
+  body.cine #hud, body.title #hud { opacity: 0; }
+  body.cutin #hud { opacity: 0.25; }
+
+  .pbar {
+    position: absolute; top: 16px; width: 37vw; min-width: 240px; max-width: 490px;
+  }
+  .pbar.left  { left: 22px; }
+  .pbar.right { right: 22px; text-align: right; }
+
+  .phead {
+    display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px;
+    text-shadow: 0 2px 10px #000;
+  }
+  .pbar.right .phead { flex-direction: row-reverse; }
+  .pname {
+    font-family: "Courier New", monospace;
+    font-weight: 800; font-size: 16px; letter-spacing: 2px;
+  }
+  .pbar.left  .pname { color: #b7e6ff; }
+  .pbar.right .pname { color: #ffc1b5; }
+  .ptitle {
+    font-family: Georgia, serif; font-style: italic;
+    font-size: 12px; letter-spacing: 1px; color: rgba(240,232,216,0.72);
+  }
+
+  .track, .pbar .sub {
+    position: relative; background: rgba(12, 10, 18, 0.85);
+    border: 1px solid rgba(245,208,138,0.28);
+    box-sizing: border-box; overflow: hidden;
+    box-shadow: 0 3px 14px rgba(0,0,0,0.65);
+  }
+  /* Life bar art: hpbar.png is the gold frame from the user. The dark box
+     inside it fills with red as health goes down. Both fighters use it. */
+  .track {
+    height: auto; aspect-ratio: 826 / 83; min-height: 22px;
+    background: url('hpbar.png') center / 100% 100% no-repeat;
+    border: 0; box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+    overflow: visible; transform: none;
+  }
+  .pbar.right .track { transform: none; }
+  .track > .hpbox {
+    position: absolute; left: 11.8%; right: 10.4%; top: 29%; bottom: 27%;
+    background: #0d0910; overflow: hidden;
+    box-shadow: inset 0 0 8px rgba(0,0,0,0.85);
+  }
+  .hpbox > i {
+    position: absolute; top: 0; bottom: 0; display: block; width: 100%;
+    transition: width 0.04s linear;
+  }
+  .pbar.left  .hpbox > i { left: 0; }
+  .pbar.right .hpbox > i { right: 0; }
+  .hpbox > .lag { background: linear-gradient(180deg, #6d4200, #ffb547 45%, #ffdf6d); }
+  .hpbox > .hp {
+    background: linear-gradient(180deg, #2e0000 0%, #8c0000 28%, #e8524a 50%, #b40000 68%, #430000 100%);
+    box-shadow: inset 0 0 10px rgba(255,60,40,0.35);
+  }
+  .pbar .sub { height: 6px; margin-top: 4px; border-color: rgba(255,255,255,0.16); transform: skewX(-16deg); }
+  .pbar.right .sub { transform: skewX(16deg); }
+  .pbar .sub.meter { height: 8px; margin-top: 4px; border-color: rgba(245,208,138,0.3); }
+
+  .track > i, .pbar .sub > i {
+    position: absolute; top: 0; bottom: 0; display: block; width: 100%;
+    transition: width 0.04s linear;
+  }
+  .pbar.left  .track > i, .pbar.left  .sub > i { left: 0; }
+  .pbar.right .track > i, .pbar.right .sub > i { right: 0; }
+
+  .lag { background: linear-gradient(90deg, #ffdf6d, #ff8d2e); }
+  .shd { background: linear-gradient(90deg, #2bb59d, #6effdf); }
+  .shd.low { background: linear-gradient(90deg, #ff4b3a, #ffd23f); }
+  .met { background: linear-gradient(90deg, #4b556e, #7fa0d6); }
+  .met.half { background: linear-gradient(90deg, #546ed6, #b78cff); }
+  .met.ready {
+    background: linear-gradient(90deg, #ffd23f, #fff6c2, #39ffd0);
+    animation: pulseGlow .45s ease-in-out infinite alternate;
+  }
+  @keyframes pulseGlow {
+    from { filter: brightness(1); box-shadow: 0 0 8px #ffd23f; }
+    to   { filter: brightness(1.45); box-shadow: 0 0 20px #fff; }
+  }
+
+  .meta-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 6px; min-height: 20px;
+  }
+  .pbar.right .meta-row { flex-direction: row-reverse; }
+
+  .pips i {
+    display: inline-block; width: 12px; height: 12px; margin-right: 6px;
+    background: rgba(25,22,34,0.85); border: 1px solid rgba(245,208,138,0.45);
+    transform: rotate(45deg);
+    transition: background .2s, box-shadow .2s;
+  }
+  .pbar.right .pips i { margin: 0 0 0 6px; }
+  .pips i.on {
+    background: #39ffd0; box-shadow: 0 0 10px #39ffd0;
+  }
+  .pbar.right .pips i.on {
+    background: #ffd23f; box-shadow: 0 0 10px #ffd23f;
+  }
+
+  .buffs {
+    display: flex; gap: 6px; flex-wrap: wrap;
+    font-family: "Courier New", monospace; font-size: 10px; font-weight: 700;
+  }
+  .pbar.right .buffs { justify-content: flex-end; }
+  .buff {
+    padding: 2px 6px; border-radius: 2px; letter-spacing: 1px;
+    background: rgba(0,0,0,0.65); border: 1px solid currentColor;
+    text-shadow: 0 0 6px currentColor;
+  }
+  .buff.fury  { color: #ffad33; }
+  .buff.haste { color: #39ffd0; }
+  .buff.aegis { color: #a8d8ff; }
+  .buff.over  { color: #ffe866; animation: pulseGlow .35s infinite alternate; }
+
+  /* Center Timer */
+  #mid {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    text-align: center;
+    background: radial-gradient(circle, rgba(16,12,20,0.88) 0%, rgba(16,12,20,0.0) 75%);
+    padding: 4px 28px 10px;
+  }
+  #timer {
+    font-family: "Courier New", monospace;
+    font-size: 38px; font-weight: 800; color: var(--paper);
+    line-height: 1; text-shadow: 0 0 14px rgba(0,0,0,0.9), 0 0 2px var(--gold);
+  }
+  #timer.low { color: #ff5b47; text-shadow: 0 0 18px rgba(255,60,40,0.8); }
+  #round {
+    font-family: Georgia, serif; font-size: 11px; letter-spacing: 3px;
+    color: var(--gold); margin-top: 2px; opacity: .9;
+  }
+
+  /* Move & Combat Callouts */
+  .callout {
+    position: absolute; top: 108px;
+    font-family: "Courier New", monospace; font-size: 14px; font-weight: 800;
+    letter-spacing: 2px; opacity: 0;
+    text-shadow: 0 2px 10px #000, 0 0 12px currentColor;
+    transition: opacity .15s, transform .15s;
+  }
+  .callout.left  { left: 24px; color: #39ffd0; }
+  .callout.right { right: 24px; color: #ffd23f; }
+
+  /* Combo Counters */
+  .combo {
+    position: absolute; top: 145px; pointer-events: none;
+    opacity: 0; transform: scale(0.9);
+    transition: opacity .16s, transform .12s;
+    text-shadow: 0 3px 14px #000;
+  }
+  .combo.on { opacity: 1; transform: scale(1); }
+  .combo.left  { left: 26px; text-align: left; }
+  .combo.right { right: 26px; text-align: right; }
+  .combo .num {
+    font-family: "Courier New", monospace;
+    font-size: 46px; font-weight: 900; line-height: 0.9;
+    font-style: italic;
+  }
+  .combo.left  .num { color: #5ce6ff; text-shadow: 0 0 16px #1c9eff, 0 3px 0 #08274a; }
+  .combo.right .num { color: #ff8c5a; text-shadow: 0 0 16px #ff4028, 0 3px 0 #4d0e08; }
+  .combo .lbl {
+    font-family: "Courier New", monospace; font-size: 12px; letter-spacing: 3px;
+    color: var(--gold); margin-top: 2px;
+  }
+
+  /* Center Dramatic Action Stamp (PARRY / GUARD BREAK / DECISIVE BLOW) */
+  #action-stamp {
+    position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%) scale(0.9);
+    text-align: center; pointer-events: none; z-index: 25; opacity: 0;
+    transition: opacity .14s ease, transform .18s cubic-bezier(.18,.89,.32,1.28);
+  }
+  #action-stamp.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #action-stamp .kanji {
+    font-size: 56px; font-weight: 900; line-height: 1;
+    letter-spacing: 8px; color: #ff3c2e;
+    text-shadow: 0 0 28px rgba(255,60,40,0.85), 0 4px 16px #000;
+  }
+  #action-stamp .eng {
+    font-family: Georgia, serif; font-size: 20px; letter-spacing: 6px;
+    color: var(--paper); margin-top: 4px;
+    text-shadow: 0 2px 12px #000;
+  }
+  #action-stamp.gold .kanji { color: #ffd966; text-shadow: 0 0 28px rgba(255,217,102,0.9), 0 4px 16px #000; }
+  #action-stamp.cyan .kanji { color: #4dffea; text-shadow: 0 0 28px rgba(77,255,234,0.9), 0 4px 16px #000; }
+
+  /* ---------- Story Title & Subtitles (Sekiro-style) ---------- */
+  #story-card {
+    position: absolute; inset: 0; z-index: 24; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; opacity: 0;
+    transition: opacity .65s ease;
+  }
+  #story-card.on { opacity: 1; }
+  #story-card .chapter {
+    font-family: "Courier New", monospace; font-size: 12px;
+    letter-spacing: 6px; color: var(--gold); opacity: .9;
+    margin-bottom: 10px; text-shadow: 0 2px 10px #000;
+  }
+  #story-card .place {
+    font-family: Georgia, serif; font-size: 38px; font-weight: 600;
+    letter-spacing: 8px; color: var(--paper);
+    text-shadow: 0 4px 26px rgba(0,0,0,0.95), 0 0 18px rgba(255,100,60,0.28);
+  }
+  #story-card .rule {
+    width: 240px; height: 1px; margin: 14px auto;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+  #story-card .era {
+    font-family: Georgia, serif; font-style: italic;
+    font-size: 15px; letter-spacing: 3px; color: rgba(240,232,216,0.78);
+    text-shadow: 0 2px 10px #000;
+  }
+
+  /* Minimal Pure-Cinema Subtitles (no boxy HTML portrait chrome) */
+  #sub-box {
+    position: absolute; left: 50%; bottom: 2.1vh; transform: translateX(-50%);
+    z-index: 26; width: 78vw; max-width: 940px; text-align: center;
+    pointer-events: none; opacity: 0;
+    transition: opacity .28s ease;
+  }
+  #sub-box.on { opacity: 1; }
+  #sub-speaker {
+    font-family: "Courier New", monospace; font-size: 11px;
+    font-weight: 800; letter-spacing: 5px; margin-bottom: 4px;
+    text-shadow: 0 2px 10px #000, 0 0 8px #000;
+  }
+  #sub-speaker.p1 { color: #7ee3ff; }
+  #sub-speaker.p2 { color: #ff9473; }
+  #sub-speaker.narr { color: var(--gold); }
+  #sub-line {
+    font-family: Georgia, "Times New Roman", serif; font-size: 20px; line-height: 1.32;
+    letter-spacing: 0.5px; color: #fffaf0;
+    text-shadow: 0 2px 6px #000, 0 0 14px #000, 0 0 4px #000;
+  }
+
+  /* Anime Cutscene Top Timeline Bar */
+  #cine-bar {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 27;
+    padding: 10px 22px 6px; pointer-events: none;
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: "Courier New", monospace; font-size: 11px; letter-spacing: 2px;
+    color: rgba(245,208,138,0.86); opacity: 0; transition: opacity .35s ease;
+  }
+  body.cine #cine-bar { opacity: 1; }
+  #cine-progress-wrap {
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: rgba(255,255,255,0.10);
+  }
+  #cine-progress {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #4db8ff, #f5d08a, #ff5b47);
+    box-shadow: 0 0 10px rgba(245,208,138,0.8);
+  }
+  #cine-act { font-weight: 700; text-shadow: 0 2px 8px #000; }
+  #cine-time { color: rgba(240,232,216,0.78); text-shadow: 0 2px 8px #000; }
+
+  #skip-hint {
+    position: absolute; right: 24px; bottom: 1.8vh; z-index: 27;
+    font-family: "Courier New", monospace; font-size: 10px;
+    letter-spacing: 2px; color: rgba(245,208,138,0.72);
+    pointer-events: none; opacity: 0; transition: opacity .35s ease;
+    text-align: right; text-shadow: 0 2px 8px #000;
+  }
+  body.cine #skip-hint { opacity: 1; }
+
+  /* ---------- Anime Speedlines, Manga Impact & Split Eye Cut-In ---------- */
+  #speedlines {
+    position: absolute; inset: -10%; pointer-events: none; z-index: 19; opacity: 0;
+    background: repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255,255,255,0.28) 0deg 1.4deg,
+      transparent 1.4deg 7.5deg,
+      rgba(255,220,140,0.18) 7.5deg 8.3deg,
+      transparent 8.3deg 15deg
+    );
+    -webkit-mask-image: radial-gradient(circle, transparent 22%, black 62%);
+    mask-image: radial-gradient(circle, transparent 22%, black 62%);
+    transition: opacity .12s ease;
+  }
+  #speedlines.on { opacity: 1; animation: spinLines .18s steps(3) infinite; }
+  #speedlines.crimson {
+    background: repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255,90,60,0.42) 0deg 1.6deg,
+      transparent 1.6deg 8deg,
+      rgba(255,255,255,0.26) 8deg 9deg,
+      transparent 9deg 16deg
+    );
+  }
+  @keyframes spinLines {
+    0%   { transform: rotate(0deg) scale(1.0); }
+    50%  { transform: rotate(4deg) scale(1.05); }
+    100% { transform: rotate(-3deg) scale(1.02); }
+  }
+
+  #impact-frame {
+    position: absolute; inset: 0; pointer-events: none; z-index: 28; opacity: 0;
+    background: radial-gradient(circle, #ffffff 0%, #ffffff 18%, #070508 42%, #ff2e1a 100%);
+    mix-blend-mode: hard-light;
+  }
+  #impact-frame.on { opacity: 0.92; }
+
+  /* Anime Dual Diagonal Face-Off Strip */
+  #anime-versus {
+    position: absolute; inset: 0; pointer-events: none; z-index: 23;
+    opacity: 0; transition: opacity .16s ease;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #anime-versus.on { opacity: 1; }
+  .vs-panel {
+    position: absolute; top: 32%; bottom: 32%; width: 56%;
+    overflow: hidden; border-top: 3px solid #fff; border-bottom: 3px solid #fff;
+    box-shadow: 0 0 40px rgba(0,0,0,0.9);
+    display: flex; flex-direction: column; justify-content: center;
+    transition: transform .22s cubic-bezier(.16,.9,.24,1);
+  }
+  .vs-panel.left {
+    left: -3%; transform: translateX(-110%) skewX(-14deg);
+    background: linear-gradient(125deg, #061830 0%, #114c8c 65%, #39ffd0 100%);
+    border-right: 4px solid #7ef7ff; padding-left: 8vw; align-items: flex-start;
+  }
+  .vs-panel.right {
+    right: -3%; transform: translateX(110%) skewX(-14deg);
+    background: linear-gradient(235deg, #2d0606 0%, #8f1d14 65%, #ff9b38 100%);
+    border-left: 4px solid #ffd23f; padding-right: 8vw; align-items: flex-end; text-align: right;
+  }
+  #anime-versus.on .vs-panel.left  { transform: translateX(0) skewX(-14deg); }
+  #anime-versus.on .vs-panel.right { transform: translateX(0) skewX(-14deg); }
+  .vs-panel .vs-eye {
+    width: 120px; height: 8px; margin-bottom: 8px;
+    background: #fff; box-shadow: 0 0 18px currentColor, 0 0 36px currentColor;
+  }
+  .vs-panel.left .vs-eye { color: #39ffd0; background: #d6fff9; }
+  .vs-panel.right .vs-eye { color: #ffd23f; background: #fff3b0; }
+  .vs-panel .vs-name {
+    font-family: "Courier New", monospace; font-weight: 900; font-size: 40px;
+    letter-spacing: 6px; color: #fff; transform: skewX(14deg);
+    text-shadow: 0 4px 16px rgba(0,0,0,0.85);
+  }
+  .vs-panel .vs-sub {
+    font-family: Georgia, serif; font-style: italic; font-size: 14px;
+    letter-spacing: 3px; color: rgba(255,255,255,0.9); transform: skewX(14deg);
+  }
+  .vs-bolt {
+    position: relative; z-index: 25; font-family: "Courier New", monospace;
+    font-size: 62px; font-weight: 900; font-style: italic; color: #fff6c2;
+    text-shadow: 0 0 28px #ff5a3c, 0 0 12px #fff, 4px 4px 0 #140808;
+    transform: rotate(-8deg) scale(1.2);
+  }
+
+  /* Biome Indicator Badge */
+  #biome-tag {
+    position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
+    font-family: "Courier New", monospace; font-size: 10px; font-weight: 700;
+    letter-spacing: 3px; color: rgba(245,208,138,0.88);
+    text-shadow: 0 2px 8px #000; white-space: nowrap;
+  }
+
+  /* ---------- Super Cut-In Ribbon ---------- */
+  #cutin {
+    position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%) scaleY(0);
+    z-index: 24; pointer-events: none; padding: 14px 48px;
+    background: linear-gradient(90deg, rgba(0,0,0,0.92), rgba(24,18,32,0.82), rgba(0,0,0,0.92));
+    border-top: 2px solid var(--gold); border-bottom: 2px solid var(--gold);
+    display: flex; align-items: center; justify-content: space-between;
+    transition: transform .16s ease, opacity .16s ease; opacity: 0;
+  }
+  #cutin.on { transform: translateY(-50%) scaleY(1); opacity: 1; }
+  #cutin.p1 { border-color: #39ffd0; }
+  #cutin.p2 { border-color: #ff5b47; }
+  #cutin .who {
+    font-family: "Courier New", monospace; font-size: 13px; letter-spacing: 4px;
+    color: var(--gold);
+  }
+  #cutin .move {
+    font-family: Georgia, serif; font-size: 36px; font-weight: 700;
+    letter-spacing: 6px; color: #fff; text-shadow: 0 0 22px currentColor;
+  }
+  #cutin.p1 .move { color: #7ef7ff; }
+  #cutin.p2 .move { color: #ff9c6e; }
+
+  /* ---------- Title / Round / Match Banner ---------- */
+  #banner {
+    position: absolute; inset: 0; z-index: 18;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    pointer-events: none; text-shadow: 0 4px 24px #000;
+  }
+  #banner .eyebrow {
+    font-family: "Courier New", monospace; font-size: 12px;
+    letter-spacing: 7px; color: var(--gold); margin-bottom: 10px;
+  }
+  #banner h1 {
+    margin: 0; font-family: Georgia, serif;
+    font-size: 58px; font-weight: 700; letter-spacing: 10px; line-height: 1.05;
+  }
+  #banner h1.sub {
+    font-size: 44px; letter-spacing: 12px; margin-top: 2px;
+  }
+  #banner .divider {
+    width: 300px; height: 1px; margin: 16px auto;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+  #banner h2 {
+    margin: 0; font-family: Georgia, serif; font-style: italic;
+    font-size: 19px; letter-spacing: 4px; color: #efe3cc; font-weight: 400;
+  }
+  #banner .cta {
+    margin-top: 26px; font-family: "Courier New", monospace;
+    font-size: 14px; font-weight: 700; letter-spacing: 4px; color: var(--gold);
+    animation: ctaPulse 1.6s ease-in-out infinite;
+  }
+  #banner .subcta {
+    margin-top: 10px; font-family: "Courier New", monospace;
+    font-size: 11px; letter-spacing: 2px; color: rgba(240,232,216,0.65);
+  }
+  @keyframes ctaPulse {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+
+  /* ---------- Demonic blood titles (banner + story cards) ---------- */
+  @font-face {
+    font-family: 'BloodTitle';
+    src: url('font-nosifer.woff2') format('woff2');
+    font-weight: 400; font-display: swap;
+  }
+  @keyframes bloodPulse {
+    0%, 100% { filter: drop-shadow(0 2px 0 #330000) drop-shadow(0 6px 10px rgba(0,0,0,0.95)) drop-shadow(0 0 16px rgba(200,0,0,0.45)); }
+    50%      { filter: drop-shadow(0 2px 0 #330000) drop-shadow(0 6px 10px rgba(0,0,0,0.95)) drop-shadow(0 0 30px rgba(230,10,0,0.75)); }
+  }
+  @keyframes bloodDrip {
+    0%   { transform: scaleY(0.62); opacity: 0.85; }
+    100% { transform: scaleY(1.06); opacity: 1; }
+  }
+  #banner h1, #story-card .place {
+    position: relative;
+    font-family: 'BloodTitle', Impact, "Arial Black", serif;
+    font-weight: 900;
+    letter-spacing: 5px;
+    background: linear-gradient(180deg, #ff6f4a 0%, #e81a10 30%, #a30a08 60%, #4e0000 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: #a3120c;
+    -webkit-text-stroke: 2.5px #200000;
+    text-shadow: none;
+    animation: bloodPulse 2.6s ease-in-out infinite;
+  }
+  #banner h1 { font-size: 62px; line-height: 1.28; }
+  #banner h1.sub {
+    font-size: 52px; letter-spacing: 4px; line-height: 1.25;
+    -webkit-text-stroke: 1.8px #200000;
+    background-image: linear-gradient(180deg, #ff8460 0%, #f0200f 34%, #b30d09 62%, #5e0000 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  #story-card .place { font-size: 46px; letter-spacing: 3px; }
+  /* the drips hang from the bottom edge of the letters */
+  #banner h1::after, #story-card .place::after {
+    content: "";
+    position: absolute;
+    left: 6%; right: 6%;
+    bottom: -0.24em;
+    height: 0.55em;
+    opacity: 0.9;
+    z-index: -1;
+    pointer-events: none;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    transform-origin: top center;
+    animation: bloodDrip 3.8s ease-in-out infinite alternate;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 90' preserveAspectRatio='none'><g fill='%238b0808'><rect x='34' y='0' width='6' height='28' rx='3'/><circle cx='37' cy='30' r='4.5'/><rect x='86' y='0' width='9' height='14' rx='4'/><circle cx='90.5' cy='16' r='5.5'/><rect x='140' y='0' width='5' height='46' rx='2.5'/><circle cx='142.5' cy='48' r='3.8'/><rect x='196' y='0' width='8' height='20' rx='4'/><circle cx='200' cy='22' r='5'/><rect x='252' y='0' width='6' height='34' rx='3'/><circle cx='255' cy='36' r='4.5'/><rect x='306' y='0' width='10' height='16' rx='5'/><circle cx='311' cy='18' r='5.5'/><rect x='360' y='0' width='5' height='58' rx='2.5'/><circle cx='362.5' cy='60' r='3.8'/><rect x='414' y='0' width='8' height='24' rx='4'/><circle cx='418' cy='26' r='5'/><rect x='470' y='0' width='6' height='40' rx='3'/><circle cx='473' cy='42' r='4.5'/><rect x='526' y='0' width='9' height='18' rx='4'/><circle cx='530.5' cy='20' r='5.5'/></g><g fill='%23b5120b' opacity='.8'><rect x='114' y='0' width='4' height='24' rx='2'/><circle cx='116' cy='26' r='3.4'/><rect x='334' y='0' width='4' height='20' rx='2'/><circle cx='336' cy='22' r='3.4'/><rect x='496' y='0' width='4' height='30' rx='2'/><circle cx='498' cy='32' r='3.4'/></g></svg>");
+  }
+
+  /* ---------- Top Utility Pills ---------- */
+  #utils {
+    position: absolute; bottom: 38px; right: 18px; z-index: 22;
+    display: flex; gap: 6px; font-family: "Courier New", monospace; font-size: 10px;
+  }
+  body.cine #utils { opacity: 0; pointer-events: none; }
+  .pill {
+    padding: 3px 8px; background: rgba(10,8,14,0.72);
+    border: 1px solid rgba(245,208,138,0.28); color: rgba(240,232,216,0.78);
+    letter-spacing: 1px; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .pill:hover { background: rgba(245,208,138,0.16); color: #fff; border-color: var(--gold); }
+  .pill.on { border-color: #39ffd0; color: #39ffd0; }
+
+  /* ---------- Bottom Controls Hint ---------- */
+  .hint {
+    position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
+    width: 100%; padding: 0 12px; box-sizing: border-box; text-align: center;
+    font-family: "Courier New", monospace; font-size: 11px; letter-spacing: 0.8px;
+    color: rgba(240,232,216,0.58); line-height: 1.45; pointer-events: none; z-index: 12;
+    transition: opacity .35s ease;
+  }
+  body.cine .hint { opacity: 0; }
+  .hint b { color: var(--gold); }
+
+  /* ---------- Move List Modal ([H]) ---------- */
+  #movelist {
+    position: absolute; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(5,4,8,0.82); backdrop-filter: blur(3px);
+  }
+  #movelist.on { display: flex; }
+  .ml-card {
+    width: min(860px, 90vw); padding: 24px 30px;
+    background: linear-gradient(180deg, rgba(18,14,22,0.97), rgba(10,8,14,0.97));
+    border: 1px solid rgba(245,208,138,0.45);
+    box-shadow: 0 12px 48px rgba(0,0,0,0.85);
+    font-family: "Courier New", monospace; font-size: 12px; line-height: 1.6;
+  }
+  .ml-card h3 {
+    margin: 0 0 12px; font-family: Georgia, serif; letter-spacing: 5px;
+    color: var(--gold); text-align: center; font-size: 20px;
+  }
+  .ml-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .ml-col h4 { margin: 0 0 6px; letter-spacing: 2px; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 3px; }
+  .ml-col.p1 h4 { color: #5cc8ff; }
+  .ml-col.p2 h4 { color: #ff7e68; }
+  .ml-row { display: flex; justify-content: space-between; gap: 8px; }
+  .ml-row kbd { color: var(--gold); font-family: "Courier New", monospace; font-weight: 700; }
+  .ml-shared { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(245,208,138,0.22); text-align: center; color: #dcd2c0; }
+
+  /* ---------- Opening Cutscene (video plays before the game) ---------- */
+  #intro {
+    position: absolute; inset: 0; z-index: 40; background: #030205;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  #intro.done { opacity: 0; pointer-events: none; }
+  #intro-video {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; background: #000; opacity: 0;
+    transition: opacity .55s ease;
+  }
+  #intro.playing #intro-video { opacity: 1; }
+  #intro-black {
+    position: absolute; inset: 0; background: #030205; pointer-events: none;
+    opacity: 1; transition: opacity .85s ease;
+  }
+  #intro.playing #intro-black { opacity: 0; }
+  #intro-start {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; text-align: center;
+    transition: opacity .45s ease;
+  }
+  #intro.playing #intro-start { opacity: 0; pointer-events: none; }
+  #intro-start .t {
+    font-family: Georgia, serif; font-size: clamp(22px, 3.2vw, 46px);
+    letter-spacing: 10px; color: var(--gold);
+    text-shadow: 0 0 26px rgba(245,208,138,0.32);
+  }
+  #intro-start .s {
+    font-family: "Courier New", monospace; font-size: clamp(11px, 1.1vw, 14px);
+    letter-spacing: 7px; color: rgba(240,232,216,0.72);
+  }
+  #intro-start .h {
+    margin-top: 30px; font-family: "Courier New", monospace; font-size: 13px;
+    letter-spacing: 3px; color: rgba(240,232,216,0.86);
+    animation: introPulse 1.9s ease-in-out infinite;
+  }
+  @keyframes introPulse { from { opacity: .32; } to { opacity: 1; } }
+  #intro-skip {
+    position: absolute; right: 24px; bottom: 18px;
+    font-family: "Courier New", monospace; font-size: 11px; letter-spacing: 2px;
+    color: rgba(240,232,216,0.55); opacity: 0; transition: opacity .45s ease;
+  }
+  #intro.playing #intro-skip { opacity: 1; }
+
+  /* ---- On-screen controls. They show on a touch screen only, so the
+     computer keeps its keyboard and its clean screen. ---- */
+  #touch {
+    position: absolute; inset: 0; z-index: 30; display: none; pointer-events: none;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    font-family: "Courier New", monospace;
+  }
+  @media (hover: none) and (pointer: coarse) {
+    #touch { display: block; }
+    body.cine #touch { display: none; }   /* a cutscene needs no buttons */
+  }
+  #tpad {
+    position: absolute; left: 14px; bottom: 14px;
+    width: min(30vmin, 150px); height: min(30vmin, 150px); border-radius: 50%;
+    pointer-events: auto; touch-action: none;
+    background: radial-gradient(circle, rgba(255,220,170,.07), rgba(0,0,0,.42) 72%);
+    border: 2px solid rgba(245,208,138,.42); box-shadow: 0 0 22px rgba(0,0,0,.55) inset;
+  }
+  #tknob {
+    position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%;
+    border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 38% 32%, rgba(255,240,210,.9), rgba(150,96,40,.8));
+    border: 2px solid rgba(255,235,200,.65); box-shadow: 0 3px 12px rgba(0,0,0,.6);
+  }
+  #tjump, .tbtn {
+    pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent;
+    color: #ffe9c4; font-family: inherit; font-weight: 800; letter-spacing: 1px;
+    border-radius: 50%; border: 2px solid rgba(245,208,138,.5);
+    background: radial-gradient(circle, rgba(60,16,14,.78), rgba(16,8,10,.82));
+    box-shadow: 0 3px 12px rgba(0,0,0,.55); text-shadow: 0 1px 3px #000;
+  }
+  #tjump {
+    position: absolute; left: calc(20px + min(30vmin, 150px)); bottom: 18px;
+    width: min(16vmin, 68px); height: min(16vmin, 68px); font-size: min(2.7vmin, 11px);
+  }
+  /* upright phone: no room beside the pad, so JUMP sits above it */
+  @media (max-aspect-ratio: 1/1) {
+    #tjump { left: 14px; bottom: calc(28px + min(30vmin, 150px)); }
+  }
+  #tacts {
+    position: absolute; right: 12px; bottom: 14px; display: grid; pointer-events: none;
+    grid-template-columns: repeat(3, min(16vmin, 68px)); gap: 8px;
+  }
+  .tbtn { width: min(16vmin, 68px); height: min(16vmin, 68px); font-size: min(2.7vmin, 11px); }
+  .tbtn.on {
+    background: radial-gradient(circle, rgba(190,40,28,.9), rgba(70,10,8,.9));
+    border-color: rgba(255,190,120,.9);
+  }
+  /* small menu: pause, restart, story replay */
+  #tmenup {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    width: min(13vmin, 52px); height: min(13vmin, 52px); pointer-events: none;
+  }
+  #tmenu {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    font-size: min(2.5vmin, 10px); pointer-events: auto;
+  }
+  #tmenu-panel {
+    position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+    display: none; gap: 8px; pointer-events: auto;
+  }
+  #tmenup.open #tmenu-panel { display: flex; }
+  #tmenu-panel .tbtn { width: min(13vmin, 52px); height: min(13vmin, 52px); font-size: min(2.4vmin, 10px); }
+  #tmenu-panel .tbtn.off { opacity: .35; }
+  @media (max-aspect-ratio: 1/1) {
+    #tmenup { bottom: 152px; }   /* upright phone: keep it above the pad */
+  }
+
+  /* Short hint on an upright phone. The fight view is wide. */
+  #rotate {
+    display: none; position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+    z-index: 45; pointer-events: none; text-align: center;
+    width: max-content; max-width: 88vw;
+    padding: 16px 22px; border: 2px solid rgba(245,208,138,.5); border-radius: 14px;
+    background: rgba(8, 4, 6, .82); box-shadow: 0 0 30px rgba(0,0,0,.7);
+    font-family: "Courier New", monospace;
+  }
+  #rotate .big { font-size: 15px; font-weight: 800; letter-spacing: 3px; color: #ffe9c4; }
+  #rotate .small { margin-top: 6px; font-size: 11px; letter-spacing: 1px; color: rgba(240,232,216,.7); }
+  @media (max-aspect-ratio: 1/1) and (hover: none) and (pointer: coarse) {
+    #rotate { display: block; }
+  }
+</style>
+</head>
+<body class="title">
+  <canvas id="game"></canvas>
+
+  <div id="intro">
+    <video id="intro-video" src="intro_cutscene.mp4" preload="auto" playsinline></video>
+    <div id="intro-black"></div>
+    <div id="intro-start">
+      <div class="t">PIXEL MECHA DUEL 3D</div>
+      <div class="s">ASH &amp; AETHER</div>
+      <div class="h">CLICK OR PRESS ENTER TO BEGIN</div>
+    </div>
+    <div id="intro-skip">[ENTER] SKIP INTRO</div>
+  </div>
+
+  <div id="blood-rim"></div>
+  <div id="flash"></div>
+  <div id="grade"></div>
+  <div id="vignette"></div>
+  <!-- Pure 3D anime rendering lives inside #game WebGL canvas -->
+
+  <div class="letterbox" id="lb-top"></div>
+  <div class="letterbox" id="lb-bot"></div>
+
+  <div id="hud">
+    <div class="pbar left" id="bar1">
+      <div class="phead">
+        <span class="pname" id="name1">AZURE-01</span>
+        <span class="ptitle" id="title1">Kairo, The Pale Warden</span>
+      </div>
+      <div class="track"><span class="hpbox"><i class="lag" id="lag1"></i><i class="hp" id="hp1"></i></span></div>
+      <div class="sub"><i class="shd" id="shd1"></i></div>
+      <div class="sub meter"><i class="met" id="met1"></i></div>
+      <div class="meta-row">
+        <div class="pips" id="pips1"></div>
+        <div class="buffs" id="buffs1"></div>
+      </div>
+    </div>
+
+    <div class="pbar right" id="bar2">
+      <div class="phead">
+        <span class="pname" id="name2">CRIMSON-X</span>
+        <span class="ptitle" id="title2">Vexor, The Ash-General</span>
+      </div>
+      <div class="track"><span class="hpbox"><i class="lag" id="lag2"></i><i class="hp" id="hp2"></i></span></div>
+      <div class="sub"><i class="shd" id="shd2"></i></div>
+      <div class="sub meter"><i class="met" id="met2"></i></div>
+      <div class="meta-row">
+        <div class="pips" id="pips2"></div>
+        <div class="buffs" id="buffs2"></div>
+      </div>
+    </div>
+
+    <div id="mid"><div id="timer">75</div><div id="round">ROUND I</div></div>
+    <div id="biome-tag">GATE OF EMBERS</div>
+    <div class="callout left"  id="call1"></div>
+    <div class="callout right" id="call2"></div>
+    <div class="combo left"  id="combo1"><div class="num">0</div><div class="lbl">HITS</div></div>
+    <div class="combo right" id="combo2"><div class="num">0</div><div class="lbl">HITS</div></div>
+  </div>
+
+  <div id="touch">
+    <div id="tpad"><i id="tknob"></i></div>
+    <button id="tjump" class="tbtn" data-k="jump">JUMP</button>
+    <div id="tacts">
+      <button class="tbtn" data-k="light">LIGHT</button>
+      <button class="tbtn" data-k="heavy">HEAVY</button>
+      <button class="tbtn" data-k="block">BLOCK</button>
+      <button class="tbtn" data-k="dash">DASH</button>
+      <button class="tbtn" data-k="super">SUPER</button>
+    </div>
+    <div id="tmenup">
+      <div id="tmenu-panel">
+        <button class="tbtn" data-m="pause">PAUSE</button>
+        <button class="tbtn" data-m="restart">RESTART</button>
+        <button class="tbtn" data-m="full">FULL</button>
+      </div>
+      <button id="tmenu" class="tbtn">MENU</button>
+    </div>
+  </div>
+
+  <div id="rotate">
+    <div class="big">TURN YOUR PHONE SIDEWAYS</div>
+    <div class="small">The duel view is wide.</div>
+  </div>
+
+  <div id="action-stamp"><div class="kanji"></div><div class="eng"></div></div>
+
+  <div id="story-card">
+    <div class="chapter" id="sc-chapter"></div>
+    <div class="place"   id="sc-place"></div>
+    <div class="rule"></div>
+    <div class="era"     id="sc-era"></div>
+  </div>
+
+  <div id="cine-bar">
+    <div id="cine-progress-wrap"><i id="cine-progress"></i></div>
+    <span id="cine-act">CHAPTER I &middot; THE OATH</span>
+    <span id="cine-time">00:00 / 02:40</span>
+  </div>
+
+  <div id="sub-box">
+    <div id="sub-speaker"></div>
+    <div id="sub-line"></div>
+  </div>
+  <div id="skip-hint">[P] PAUSE &middot; [N] NEXT &middot; [V] MUTE &middot; [ENTER] SKIP TO DUELS</div>
+
+  <div id="cutin">
+    <span class="who" id="ci-who"></span>
+    <span class="move" id="ci-move"></span>
+  </div>
+
+  <div id="banner"></div>
+
+  <div id="utils">
+    <button class="pill" id="btn-ai" type="button">[F2] P2: HUMAN</button>
+    <button class="pill" id="btn-moves" type="button">[H] MOVES</button>
+    <button class="pill" id="btn-mute" type="button">[V] AUDIO</button>
+    <button class="pill" id="btn-full" type="button">[F] FULLSCREEN</button>
+  </div>
+
+  <div class="hint">
+    <b>P1</b> A/D move forward/back &middot; double-tap + hold run &middot; LShift dash &middot; Q+J uppercut &middot; E guard/parry &middot; J combo &middot; K heavy &middot; L special &middot; U grab &middot; I overdrive &middot; J+K super
+    <br>
+    <b>P2</b> Left/Right move forward/back &middot; double-tap + hold run &middot; ; dash &middot; RShift+, uppercut &middot; RCtrl guard/parry &middot; , combo &middot; . heavy &middot; / special &middot; M grab &middot; ' overdrive &middot; ,+. super
+  </div>
+
+  <div id="movelist">
+    <div class="ml-card">
+      <h3>ARTS OF THE BROKEN OATH</h3>
+      <div class="ml-grid">
+        <div class="ml-col p1">
+          <h4>AZURE-01 &mdash; KAIRO</h4>
+          <div class="ml-row"><span>Move Forward / Back</span><kbd>A D</kbd></div>
+          <div class="ml-row"><span>Run (double-tap, then hold)</span><kbd>A A / D D</kbd></div>
+          <div class="ml-row"><span>Dash Roll (i-frames)</span><kbd>LShift</kbd></div>
+          <div class="ml-row"><span>Rising Uppercut (jump move)</span><kbd>Q + J</kbd></div>
+          <div class="ml-row"><span>Guard / Perfect Parry (tap on hit)</span><kbd>E</kbd></div>
+          <div class="ml-row"><span>3-Hit Light Combo Chain</span><kbd>J &rarr; J &rarr; J</kbd></div>
+          <div class="ml-row"><span>Heavy / Fwd+K Lunge / Back+K Sweep</span><kbd>K</kbd></div>
+          <div class="ml-row"><span>Sonic Rush / Tempest Spin</span><kbd>L / Fwd+L</kbd></div>
+          <div class="ml-row"><span>Arcwave Projectile / Sky Upper</span><kbd>Back+L / E+L</kbd></div>
+          <div class="ml-row"><span>Guard-Break Throw</span><kbd>U</kbd></div>
+          <div class="ml-row"><span>Overdrive Burst (50% Meter)</span><kbd>I</kbd></div>
+          <div class="ml-row"><span>SUPER: Zero-Tempest (100%)</span><kbd>J+K / O</kbd></div>
+        </div>
+        <div class="ml-col p2">
+          <h4>CRIMSON-X &mdash; VEXOR</h4>
+          <div class="ml-row"><span>Move Forward / Back</span><kbd>&larr; &rarr;</kbd></div>
+          <div class="ml-row"><span>Run (double-tap, then hold)</span><kbd>&larr;&larr; / &rarr;&rarr;</kbd></div>
+          <div class="ml-row"><span>Dash Roll (i-frames)</span><kbd>;</kbd></div>
+          <div class="ml-row"><span>Rising Uppercut (jump move)</span><kbd>RShift + ,</kbd></div>
+          <div class="ml-row"><span>Guard / Perfect Parry (tap on hit)</span><kbd>RCtrl</kbd></div>
+          <div class="ml-row"><span>3-Hit Light Combo Chain</span><kbd>, &rarr; , &rarr; ,</kbd></div>
+          <div class="ml-row"><span>Heavy / Fwd+. Lunge / Back+. Sweep</span><kbd>.</kbd></div>
+          <div class="ml-row"><span>Hammer Charge / Magma Axe</span><kbd>/ / Fwd+/</kbd></div>
+          <div class="ml-row"><span>Ember Lance / Hellfire Riser</span><kbd>Back+/ / RCtrl+/</kbd></div>
+          <div class="ml-row"><span>Guard-Break Throw</span><kbd>M</kbd></div>
+          <div class="ml-row"><span>Overdrive Burst (50% Meter)</span><kbd>'</kbd></div>
+          <div class="ml-row"><span>SUPER: Ashfall Reign (100%)</span><kbd>,+. / P</kbd></div>
+        </div>
+      </div>
+      <div class="ml-shared">
+        <b>POWER-UP ORBS:</b>
+        <span style="color:#4dff9a">VITALITY (+HP)</span> &middot;
+        <span style="color:#ffad33">FURY (+DMG)</span> &middot;
+        <span style="color:#39ffd0">HASTE (+SPD)</span> &middot;
+        <span style="color:#c28cff">SURGE (+METER)</span> &middot;
+        <span style="color:#a8d8ff">AEGIS (ARMOR)</span>
+        <br>
+        <small>Cancel chains: Light &rarr; Heavy &rarr; Special &rarr; Super &nbsp;|&nbsp; Press <b>H</b> to close &nbsp;|&nbsp; <b>B</b> Cycle Biome &nbsp;|&nbsp; <b>T</b> Story Intro &nbsp;|&nbsp; <b>R</b> Restart &nbsp;|&nbsp; <b>F2</b> Toggle AI</small>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  /* The desktop shell listens for Escape and closes the window with it.
+     Drop that one message so Escape only skips scenes inside the game. */
+  (function () {
+    var wv = window.chrome && window.chrome.webview;
+    if (!wv || !wv.postMessage) return;
+    var send = wv.postMessage.bind(wv);
+    wv.postMessage = function (msg) {
+      if (msg === 'escape') return;
+      return send(msg);
+    };
+  })();
+  </script>
+  <script>
+  /* Opening cutscene hand-off. The game starts only when this video ends or
+     is skipped, so nothing runs behind the cutscene. */
+  (function () {
+    var root = document.getElementById('intro');
+    var vid = document.getElementById('intro-video');
+    var started = false;
+    var handed = false;
+
+    function fadeToGame() {
+      if (handed) return;
+      handed = true;
+      root.classList.add('playing');
+      root.classList.add('done');
+      if (typeof window.__startGame === 'function') window.__startGame();
+      setTimeout(function () { try { vid.pause(); } catch (e) {} }, 700);
+      setTimeout(function () { root.style.display = 'none'; }, 1300);
+    }
+
+    function begin() {
+      if (handed || started) return;
+      started = true;
+      root.classList.add('playing');
+      var p = vid.play();
+      if (p && p.catch) {
+        p.catch(function () {
+          if (handed) return;
+          started = false;
+          root.classList.remove('playing');
+        });
+      }
+    }
+
+    /* Smooth exit 0.6s before the last frame, so the fade overlaps the cut. */
+    vid.addEventListener('timeupdate', function () {
+      if (vid.duration && vid.currentTime > vid.duration - 0.65) fadeToGame();
+    });
+    vid.addEventListener('ended', fadeToGame);
+    root.addEventListener('click', begin);
+    addEventListener('keydown', function (e) {
+      if (!started && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); begin(); }
+      else if (started && e.key === 'Escape') { e.preventDefault(); fadeToGame(); }
+    });
+
+    window.__introHandoff = function () {};
+    try { begin(); } catch (e) {}
+  })();
+  </script>
+  <script src="three.min.js"></script>
+  <script src="GLTFLoader.js"></script>
+  <script src="SkeletonUtils.js"></script>
+  <script src="fighter.model.js?v=2"></script>
+  <script src="fighter2.model.js"></script>
+  <script src="arena.model.js"></script>
+  <script src="game3d.js?v=90"></script>
+</body>
+</html>
